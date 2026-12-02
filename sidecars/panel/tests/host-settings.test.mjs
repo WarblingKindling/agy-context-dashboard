@@ -180,6 +180,7 @@ function createMinimalDom() {
     createElementNS: (_ns, tag) => new El(tag),
     getElementById: id => root.querySelector(`[id="${id}"]`),
     querySelector: sel => root.querySelector(sel),
+    querySelectorAll: sel => root.querySelectorAll(sel),
   };
 
   return { doc, win: { top: null }, MO, El };
@@ -508,7 +509,7 @@ test('host-settings toggles barPlacement to footer and resets back to inline', a
   assert.equal(ctrls.quotaFetch.enabled, true);
 });
 
-test('host-settings opens unified Dashboard + Settings workspace when panelUrl is available and toggles sidebarDashboard', async t => {
+test('host-settings reuses only the current document native panel and toggles sidebarDashboard', async t => {
   const { doc, win, MO, El } = createMinimalDom();
   win.top = win;
   win.location = {
@@ -534,9 +535,11 @@ test('host-settings opens unified Dashboard + Settings workspace when panelUrl i
   split.appendChild(contentPane);
   doc.body.appendChild(split);
 
+  const nativeFrame = new El('iframe');
+  nativeFrame.setAttribute('src', 'plugin://antigravity-pulse--panel-51975/?token=fixture');
+  doc.body.appendChild(nativeFrame);
   const hs = createHostSettings({
     ...ctrls,
-    panelUrl: 'plugin://antigravity-pulse--panel-51975/?token=abc123',
     version: '1.0.10',
     document: doc,
     window: win,
@@ -561,11 +564,21 @@ test('host-settings opens unified Dashboard + Settings workspace when panelUrl i
   assert.equal(settingsScroll.hidden, true);
   assert.equal(
     frame.getAttribute('src'),
-    'plugin://antigravity-pulse--panel-51975/?token=abc123&conversationId=11111111-2222-3333-4444-555555555555'
+    'plugin://antigravity-pulse--panel-51975/?token=fixture&conversationId=11111111-2222-3333-4444-555555555555'
   );
 
+  nativeFrame.setAttribute('src', 'plugin://antigravity-pulse--panel-51975/?token=rotated');
+  hs.sync();
+  assert.equal(new URL(frame.getAttribute('src')).searchParams.get('token'), 'rotated');
+  nativeFrame.removeAttribute('src');
+  hs.sync();
+  assert.equal(frame.getAttribute('src'), null);
+  assert.equal(workspaceBar.hidden, true);
+  nativeFrame.setAttribute('src', 'plugin://antigravity-pulse--panel-51975/?token=fixture');
+  hs.sync();
+
   // Switch to Settings tab
-  settingsTab.click();
+  panelHost.querySelector('[data-workspace-tab="settings"]').click();
   assert.equal(panelHost.querySelector('[data-workspace-tab="dashboard"]').getAttribute('aria-selected'), 'false');
   assert.equal(panelHost.querySelector('[data-workspace-tab="settings"]').getAttribute('aria-selected'), 'true');
   assert.equal(dashWrap.hidden, true);

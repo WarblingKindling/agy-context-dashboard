@@ -22,6 +22,7 @@ const extract = s => s.slice(s.indexOf('module.exports = ') + 17).trim().replace
 function findEdge() {
   const candidates = [
     process.env.AG_EDGE_PATH,
+    ...(process.platform === 'linux' ? ['/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'] : []),
     'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
     'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',

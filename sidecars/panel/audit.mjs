@@ -47,6 +47,15 @@ const cleanText = (value, max = 200) => typeof value === 'string'
   ? value.replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max)
   : '';
 
+// Mask the whole field when it may contain credentials. Shell quoting,
+// pipelines and nested header/JSON values make partial masking unreliable.
+function auditCommandField(value, max) {
+  if (typeof value !== 'string') return '';
+  const credential = /(?:authorization|bearer\b|(?:token|key|secret|password|passwd|credential)s?['"]?\s*[:=]|--[\w-]{0,64}(?:token|password|passwd|secret|key|credential|user)\b|(?:^|\s)-u\s)/i;
+  const urlUserInfo = /\b[a-z][\w+.-]{0,31}:\/\/[^/\s?#]*@/i;
+  return credential.test(value) || urlUserInfo.test(value) ? '[redacted]' : cleanText(value, max);
+}
+
 const AUDIT_MODEL_USAGE = {
   inputTokens: scalar,
   outputTokens: scalar,
@@ -452,13 +461,13 @@ export function createAuditAccumulator({ conversationId = null, generators = [],
     const toolName = cleanText(step.metadata?.toolCall?.name || '', 64);
     let commandText = '';
     if (type === 'RUN_COMMAND' || toolName === 'run_command') {
-      commandText = cleanText(step.runCommand?.commandLine || step.runCommand?.proposedCommandLine || step.generic?.args?.CommandLine || transcriptEntry?.args?.CommandLine || '', 240);
+      commandText = auditCommandField(step.runCommand?.commandLine || step.runCommand?.proposedCommandLine || step.generic?.args?.CommandLine || transcriptEntry?.args?.CommandLine, 240);
       if (commandText || step.runCommand) {
         totalCommands += 1;
         commands.push({
           stepIndex: i,
           command: commandText || '(command)',
-          cwd: cleanText(step.runCommand?.cwd || step.generic?.args?.cwd || transcriptEntry?.args?.cwd || '', 180) || null,
+          cwd: auditCommandField(step.runCommand?.cwd || step.generic?.args?.cwd || transcriptEntry?.args?.cwd, 180) || null,
           exitCode: Number.isInteger(step.runCommand?.exitCode) ? step.runCommand.exitCode : null,
           shell: cleanText(step.runCommand?.shellName || '', 32) || null,
           durationMs: stepDurationMs(step.metadata),
@@ -805,8 +814,8 @@ export async function buildAuditFromTranscript(root, conversationId, { modelAlia
         metadata: { createdAt, toolCall: { name } },
         generic: { args },
         runCommand: isCmd ? {
-          commandLine: cleanText(args.CommandLine || '', 240),
-          cwd: cleanText(args.cwd || '', 180) || null,
+          commandLine: args.CommandLine,
+          cwd: args.cwd,
         } : undefined,
       }, toolIdx);
     }

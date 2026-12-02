@@ -60,7 +60,8 @@ export function platformPaths({ platform = process.platform, home = homedir(), e
   const settings = join(local, 'AntigravityPulse', 'settings.json');
   let saved = {};
   try { saved=JSON.parse(readFileSync(settings,'utf8').replace(/^\uFEFF/,'')); } catch {}
-  const profile = env.AG_PULSE_PROFILE || (typeof saved.profile === 'string' ? saved.profile : null) || join(config, 'Antigravity');
+  const savedProfile = typeof saved?.profile === 'string' ? saved.profile.trim() : '';
+  const profile = env.AG_PULSE_PROFILE || savedProfile || join(config, 'Antigravity');
   const profileLog=join(profile,'logs','language_server.log');
   const log=env.AG_PULSE_LOG || (platform==='darwin'?join(home,'Library','Logs','Antigravity','language_server.log'):profileLog);
   const hubLogs = !env.AG_PULSE_LOG && (platform === 'linux' || platform === 'darwin') ? hubServerLogCandidates(home) : [];
@@ -78,7 +79,11 @@ export function agentExecutables({ platform = process.platform, home = homedir()
     : platform === 'darwin' ? ['/Applications/Antigravity.app/Contents/Resources',join(home,'Applications','Antigravity.app','Contents','Resources')]
     : ['/opt/Antigravity/resources','/opt/antigravity/resources','/usr/share/antigravity/resources'];
   if (env.AG_PULSE_APP_RESOURCES) roots.unshift(env.AG_PULSE_APP_RESOURCES);
-  try { const saved=JSON.parse(readFileSync(platformPaths({platform,home,env}).settings,'utf8').replace(/^\uFEFF/,''));if(typeof saved.appResources==='string')roots.unshift(saved.appResources); } catch {}
+  try {
+    const saved = JSON.parse(readFileSync(platformPaths({platform,home,env}).settings, 'utf8').replace(/^\uFEFF/, ''));
+    const resources = typeof saved?.appResources === 'string' ? saved.appResources.trim() : '';
+    if (resources) roots.unshift(resources);
+  } catch {}
   const names = platform === 'win32' ? ['language_server.exe'] : ['language_server',`language_server_${platform === 'darwin' ? 'macos' : 'linux'}_${arch === 'arm64' ? 'arm' : 'x'}64`, `language_server_${platform === 'darwin' ? 'macos' : 'linux'}`];
   return roots.flatMap(root => names.map(name => join(root,'bin',name)));
 }

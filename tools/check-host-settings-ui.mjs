@@ -2,6 +2,7 @@
 // into Antigravity's main left sidebar below Customizations,
 // syncing live with the inline status bar without disturbing native workspace nodes.
 import { createServer } from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -85,7 +86,6 @@ window.agPulseHost = {
   getHostI18nOverrides: async () => ({ overrides: {} }),
 };
 window.__agPulseVersion = '1.0.3';
-window.__agPulsePanelUrl = location.origin + '/mock-panel';
 window.__agPulseHostI18nDict = ${JSON.stringify(dict)};
 window.__agPulseHostI18nFactory = (${extract(sources[4])});
 window.__agPulseHostSettingsFactory = (${extract(sources[5])});
@@ -102,19 +102,21 @@ const server = createServer(async (req, res) => {
     if (req.method === 'POST') { let b = ''; for await (const c of req) b += c; prefs = { ...prefs, ...JSON.parse(b), revision: prefs.revision + 1 }; }
     res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(prefs)); return;
   }
-  if (url.pathname === '/mock-panel') {
-    res.setHeader('Content-Type', 'text/html;charset=utf-8');
-    res.end('<!doctype html><html><body style="margin:0;padding:16px;font:13px sans-serif"><h3 id="mock-panel-title">Antigravity Dashboard Panel</h3><p id="mock-panel-cid">' + (url.searchParams.get('conversationId') || '') + '</p></body></html>');
-    return;
-  }
   res.setHeader('Content-Type', 'text/html;charset=utf-8');
+  // Chromium has no Antigravity protocol handler. Exercise the real iframe
+  // attributes without opening an external application during this UI test.
+  res.setHeader('Content-Security-Policy', "frame-src 'none'");
   res.end(html);
 });
 
 await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
-const browser = await chromium.launch(process.platform === 'win32' && !process.env.CI ? { channel: 'msedge', headless: true } : { headless: true, ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) });
+const executablePath = process.env.PLAYWRIGHT_EXECUTABLE_PATH || (process.platform === 'linux'
+  ? ['/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome'].find(existsSync)
+  : undefined);
+const browser = await chromium.launch(executablePath ? { executablePath, headless: true }
+  : process.platform === 'win32' && !process.env.CI ? { channel: 'msedge', headless: true } : { headless: true });
 const errors = [];
 
 try {
@@ -128,6 +130,26 @@ try {
 
   const navBtn = page.locator('[data-testid="sidebar-nav-item-antigravity-pulse"]');
   await navBtn.waitFor({ state: 'visible' });
+  // An unrelated renderer has no eligible host-granted frame. Neither an
+  // obsolete global nor a lookalike frame should enable the dashboard tab.
+  await page.evaluate(() => {
+    window.__agPulsePanelUrl = 'plugin://antigravity-pulse--panel-51975/?token=obsolete-fixture';
+    const frame = document.createElement('iframe');
+    frame.id = 'native-panel-fixture';
+    frame.hidden = true;
+    frame.src = 'plugin://antigravity-pulse--panel-51975.invalid/?token=fixture';
+    document.body.appendChild(frame);
+  });
+  await navBtn.click();
+  const hostPanel = page.locator('[data-ag-pulse-settings-panel="true"]');
+  await hostPanel.waitFor({ state: 'visible' });
+  assert.equal(await hostPanel.locator('[data-workspace-tab="dashboard"]').isVisible(), false);
+  assert.equal(await hostPanel.locator('[data-ag-pulse-dashboard-frame]').getAttribute('src'), null);
+  await page.locator('[data-testid="conversation-row-sidebar"]').click();
+  await hostPanel.waitFor({ state: 'hidden' });
+  await page.evaluate(() => {
+    document.querySelector('#native-panel-fixture').src = 'plugin://antigravity-pulse--panel-51975/?token=native-fixture';
+  });
   assert.equal(await navBtn.locator('.ag-pulse-sidebar-nav-label').textContent(), 'AGY 仪表盘');
   assert.equal(await page.evaluate(() => {
     const group = document.querySelector('[data-testid="sidebar-navigation-items"]');
@@ -156,6 +178,17 @@ try {
   assert.ok(frameBox && frameBox.width > 400 && frameBox.height > 300, 'embedded dashboard iframe must fill workspace pane');
   assert.equal(await dashTab.getAttribute('aria-selected'), 'true');
   assert.ok((await dashFrame.getAttribute('src') || '').includes(`conversationId=${cid}`));
+  assert.equal(new URL(await dashFrame.getAttribute('src')).searchParams.get('token'), 'native-fixture');
+
+  // The active dashboard must follow native grants without reopening the panel.
+  const nativeFrame = page.locator('#native-panel-fixture');
+  await nativeFrame.evaluate(el => { el.src = el.src.replace('native-fixture', 'rotated-fixture'); });
+  await panel.locator('[data-ag-pulse-dashboard-frame][src*="token=rotated-fixture"]').waitFor({ state: 'visible' });
+  await nativeFrame.evaluate(el => el.removeAttribute('src'));
+  await dashTab.waitFor({ state: 'hidden' });
+  assert.equal(await dashFrame.getAttribute('src'), null);
+  await nativeFrame.evaluate(el => { el.src = 'plugin://antigravity-pulse--panel-51975/?token=native-fixture'; });
+  await dashTab.waitFor({ state: 'visible' });
 
   // Switch to Settings tab inside unified workspace
   await settingsTab.click();

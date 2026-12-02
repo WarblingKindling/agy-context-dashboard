@@ -187,7 +187,10 @@ const sessionInsights = async input => {
 const usageSource=()=>{const s=readFileSync(join(HERE,'..','..','compat','usage-ui.cjs'),'utf8');return `window.__agPulseUsageFactory=(${s.slice(s.indexOf('module.exports = ')+17).trim().replace(/;$/,'')});`;};
 const updateSource=()=>{const s=readFileSync(join(HERE,'..','..','compat','update-ui.cjs'),'utf8');return `window.__agPulseUpdateFactory=(${s.slice(s.indexOf('module.exports = ')+17).trim().replace(/;$/,'')});`;};
 const hostI18nSource=()=>{const s=readFileSync(join(HERE,'..','..','compat','host-i18n.cjs'),'utf8');let dict={};try{dict=JSON.parse(readFileSync(join(HERE,'..','..','compat','host-i18n-dict.json'),'utf8').replace(/^\uFEFF/,''));}catch{}return `window.__agPulseHostI18nDict=${JSON.stringify(dict)};window.__agPulseHostI18nFactory=(${s.slice(s.indexOf('module.exports = ')+17).trim().replace(/;$/,'')});`;};
-const hostSettingsSource=()=>{const s=readFileSync(join(HERE,'..','..','compat','host-settings.cjs'),'utf8');const panelWebPort=process.env.ANTIGRAVITY_SIDECAR_WEB_PORT;const panelUiToken=process.env.ANTIGRAVITY_SIDECAR_UI_TOKEN;const panelBaseUrl=(panelWebPort&&panelUiToken)?`plugin://antigravity-pulse--panel-${encodeURIComponent(panelWebPort)}/?token=${encodeURIComponent(panelUiToken)}`:'';return `window.__agPulseVersion=${JSON.stringify(pluginVersion)};window.__agPulsePanelUrl=${JSON.stringify(panelBaseUrl)};window.__agPulseHostSettingsFactory=(${s.slice(s.indexOf('module.exports = ')+17).trim().replace(/;$/,'')});`;};
+const hostSettingsSource=()=>{
+  const s=readFileSync(join(HERE,'..','..','compat','host-settings.cjs'),'utf8');
+  return `window.__agPulseVersion=${JSON.stringify(pluginVersion)};window.__agPulseHostSettingsFactory=(${s.slice(s.indexOf('module.exports = ')+17).trim().replace(/;$/,'')});`;
+};
 const staticFiles = { '/': ['index.html', 'text/html'], '/styles.css': ['styles.css', 'text/css'], '/format.mjs': ['format.mjs', 'text/javascript'] };
 const inlineSource=()=>{
   const file=readFileSync(join(HERE,'..','..','compat','inline-widget.cjs'),'utf8');
@@ -212,7 +215,10 @@ const runtimeSettings = () => {
   const stamp = statStamp([paths.settings, paths.pluginConfig]);
   if (stamp === settingsStatStamp) { settingsAt = Date.now(); return settingsCache; }
   let settings = {};
-  try { settings = JSON.parse(readFileSync(paths.settings,'utf8').replace(/^\uFEFF/,'')); } catch {}
+  try {
+    const saved = JSON.parse(readFileSync(paths.settings,'utf8').replace(/^\uFEFF/,''));
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved;
+  } catch {}
   try { if (JSON.parse(readFileSync(paths.pluginConfig,'utf8').replace(/^\uFEFF/,'')).plugins?.['antigravity-pulse']?.enabled === false) settings.enabled = false; } catch {}
   settingsCache=settings;settingsAt=Date.now();settingsStatStamp=stamp;return settings;
 };
@@ -222,7 +228,8 @@ let autoRelaunchTriggered = false;
 let missingPortTicks = 0, lastLaunchRepairAt = 0, cachedLaunch = null;
 const resolveHostResources = () => {
   const s = runtimeSettings();
-  if (typeof s.appResources === 'string' && s.appResources) return s.appResources;
+  const configured = typeof s.appResources === 'string' ? s.appResources.trim() : '';
+  if (configured) return configured;
   try {
     for (const exe of agentExecutables()) {
       const res = dirname(dirname(exe));
@@ -317,7 +324,7 @@ const relaunchHost = async reason => {
   if (ownership && !await ownership.isOwner()) return { scheduled: false, reason: 'not-owner' };
   return scheduleHostRelaunch({
     dataDir: paths.data,
-    appResources: runtimeSettings().appResources,
+    appResources: resolveHostResources(),
     reason,
   });
 };

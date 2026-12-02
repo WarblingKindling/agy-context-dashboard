@@ -18,9 +18,19 @@ async function entryFixture(host,url,selection=false){
   const source=await readFile(new URL(url),'utf8');
   const native=Object.fromEntries(await Promise.all(['node:path','node:url','node:os'].map(async name=>[name,await import(name)])));
   const fakeProcess={env:host==='ide'?{AG_PULSE_IDE_PROFILE:'fixture'}:host==='app'?{ANTIGRAVITY_SIDECAR_WEB_PORT:'1'}:{},exit(){throw Error('Unexpected exit');},on(){},once(){}};
+  const fixtureRoot = native['node:path'].resolve('fixture detected resources');
+  if (selection?.maintenance) fakeProcess.env.ANTIGRAVITY_SIDECAR_UI_TOKEN = 'private-ui-fixture';
   const context=createContext({process:fakeProcess,console,URL,URLSearchParams,setInterval:()=>({unref(){}}),clearInterval(){},setTimeout:()=>({unref(){}}),clearTimeout(){}});
   const modules={
-    'node:fs':{existsSync:()=>false,statSync:()=>({mtimeNs:1n,ctimeNs:1n,size:1n}),readFileSync(file){state.diskReads++;return String(file).endsWith('.cjs')?'module.exports = function() {};':'{}';}},
+    'node:fs':{
+      existsSync: file => file === native['node:path'].join(fixtureRoot, 'app.asar'),
+      statSync: () => ({mtimeNs: 1n, ctimeNs: 1n, size: 1n}),
+      readFileSync(file) {
+        state.diskReads++;
+        if (file === 'settings.json' && selection?.maintenance) return JSON.stringify({appResources: selection.resources});
+        return String(file).endsWith('.cjs') ? 'module.exports = function() {};' : '{}';
+      },
+    },
     'node:fs/promises':{readFile:async()=> 'module.exports = function() {};',mkdir:async()=>{},writeFile:async()=>{}},
     'node:http':{createServer(handler){if(host!=='preview')throw Error('Unexpected preview server');http=handler;return {listen(){}};}},
     'node:module':{createRequire:()=>()=>()=>({css:()=>''})},
@@ -30,9 +40,9 @@ async function entryFixture(host,url,selection=false){
     'audit.mjs':{SessionAuditService:class{async getAudit(){return {};}dispose(){}}},
     'insights.mjs':{InsightsScanner:class{async overview(){return {};}dispose(){}}},
     'sdk.mjs':{loadSidecarSdk:async()=>({SidecarApp:App,Response:FakeResponse})},
-    'runtime-ui.mjs':{RuntimeUi:Ui,makeRendererSource:()=>''},
+    'runtime-ui.mjs':{RuntimeUi:Ui,makeRendererSource:(...parts)=>String(parts[5]||'')},
     'discovery.mjs':{},
-    'platform.mjs':{agentExecutables:()=>[],isRemoteHeadlessHost:()=>false,platformPaths:()=>({data:'fixture',settings:'settings.json'})},
+    'platform.mjs':{agentExecutables:()=>[native['node:path'].join(fixtureRoot,'bin','server')],isRemoteHeadlessHost:()=>false,platformPaths:()=>({data:'fixture',settings:'settings.json'})},
     'launch-config.mjs':{ensureDesktopLaunchConfig:async()=>({configured:false,supported:false,entrypoints:[]}),inspectDesktopLaunch:async()=>({configured:false,supported:false,entrypoints:[]}),inspectHostArchive:async()=>({version:'2.33.0',requiresDebugFlag:true})},
     'preferences.mjs':{PreferencesStore:class{async snapshot(){return state.prefs;}async set(v){state.prefs={...state.prefs,...v};return state.prefs;}}},
     'debug-relaunch.mjs':{scheduleHostRelaunch:async input=>{state.relaunchCalls.push(input);return {scheduled:true,reason:input.reason};}},
@@ -51,6 +61,11 @@ async function entryFixture(host,url,selection=false){
     return new SyntheticModule(Object.keys(values),function(){for(const [name,value]of Object.entries(values))this.setExport(name,value);},{context});
   });
   await entry.evaluate();
+  if (selection?.maintenance) {
+    await apis.get('POST:/api/relaunch-debug')({});
+    return { resources: state.relaunchCalls[0].appResources, fixtureRoot,
+      secretInSource: uiOptions.sourceForTarget({}).includes(fakeProcess.env.ANTIGRAVITY_SIDECAR_UI_TOKEN) };
+  }
   if(selection==='relaunch'){
     const results={};
     if(host==='app'){
@@ -115,6 +130,20 @@ async function entryFixture(host,url,selection=false){
   let refused=false;try{await snapshot({conversationId:'fixture',force:true,usageSync:true});}catch{refused=true;}
   return {ordinarySyncs,ordinarySnapshots,explicitSyncs:state.syncs.slice(ordinarySyncs),explicitSnapshot:state.snapshots.at(-1),active,inactive,hotPathReads,refused,ingests:state.ingests};
 }
+
+test('desktop maintenance normalizes or discovers resources and renderer source carries no panel token', () => {
+  const url = new URL('../main.mjs', import.meta.url).href;
+  for (const resources of ['', '   ', '  custom path  ']) {
+    const script = '(' + entryFixture.toString() + ')("app",' + JSON.stringify(url) + ',' +
+      JSON.stringify({ maintenance: true, resources }) + ').then(value=>console.log(JSON.stringify(value)))';
+    const result = spawnSync(process.execPath, ['--experimental-vm-modules','--input-type=module','-e',script],
+      { encoding: 'utf8', timeout: 15000, windowsHide: true });
+    assert.equal(result.status, 0, result.stderr);
+    const value = JSON.parse(result.stdout);
+    assert.equal(value.resources, resources.trim() || value.fixtureRoot);
+    assert.equal(value.secretInSource, false);
+  }
+});
 
 for(const host of ['app','ide'])test(`${host} real entrypoint gates history and passes synchronous ownership predicates`,()=>{
   const url=new URL(host==='ide'?'../../../ide/main.mjs':'../main.mjs',import.meta.url).href;

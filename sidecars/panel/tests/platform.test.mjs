@@ -2,12 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { platformPaths,agentExecutables,isRemoteHeadlessHost } from '../../../compat/platform.mjs';
 import { parsePs,parseLsof,parseProcNet,parseNetstat,linuxPorts,discoverProcesses,isRemoteHubCommand } from '../discovery.mjs';
 import { serverFromDiscovery,AntigravityClient } from '../client.mjs';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
+
+test('blank saved profile and resource paths use defaults; padded paths are trimmed', t => {
+  const home = mkdtempSync(join(tmpdir(), 'ag-saved-paths-'));
+  t.after(() => rmSync(home, {recursive: true, force: true}));
+  const options = {home, platform: 'win32', env: {}};
+  const defaults = platformPaths(options);
+  const defaultExecutables = agentExecutables(options);
+  mkdirSync(dirname(defaults.settings), {recursive: true});
+  for (const appResources of ['', '   ']) {
+    writeFileSync(defaults.settings, JSON.stringify({profile: '   ', appResources}));
+    assert.equal(platformPaths(options).profile, defaults.profile);
+    assert.deepEqual(agentExecutables(options), defaultExecutables);
+  }
+  const custom = join(home, '中文 resources');
+  writeFileSync(defaults.settings, JSON.stringify({profile: '  ' + custom + '  ', appResources: '  ' + custom + '  '}));
+  assert.equal(platformPaths(options).profile, custom);
+  assert.equal(agentExecutables(options)[0], join(custom, 'bin', 'language_server.exe'));
+});
 
 test('host profile/settings paths follow native Windows, XDG and macOS conventions',()=>{
   const home='/test-user';

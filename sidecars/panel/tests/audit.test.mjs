@@ -12,6 +12,25 @@ import { makeFoldCache, buildSessionAudit, SessionAuditService, resolveAuditMode
 
 const CID = '11111111-2222-3333-4444-555555555555';
 
+test('sensitive command fields are masked before label generation and display truncation', () => {
+  const commands = [
+    'cli --token "fixture value"', 'cli --api-key=fixture', 'cli --key fixture',
+    'fetch -H "Authorization: Basic fixture"', 'call Bearer fixture',
+    'set SERVICE_KEY=fixture', 'get https://example.invalid/?key=fixture',
+    'git fetch https://user:fixture@example.invalid/repo',
+    'print fixture ' + 'a'.repeat(300) + ' --password fixture',
+  ];
+  const steps = commands.map(commandLine => ({
+    type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+    runCommand: { commandLine, cwd: 'https://user:fixture@example.invalid/repo' },
+  }));
+  const audit = buildSessionAudit({ steps });
+  assert.equal(audit.totalCommands, commands.length);
+  assert.ok(audit.commands.every(row => row.command === '[redacted]' && row.cwd === '[redacted]'));
+  assert.ok(audit.steps.every(step => step.label === '$ [redacted]'));
+  assert.doesNotMatch(JSON.stringify(audit), /fixture/);
+});
+
 test('makeFoldCache enforces maxEntries LRU and idle auto-sweep', async () => {
   let clock = 1000;
   const cache = makeFoldCache({ maxEntries: 4, idleMs: 40, now: () => clock });

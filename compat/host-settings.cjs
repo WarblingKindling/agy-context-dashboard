@@ -19,7 +19,6 @@ module.exports = function createHostSettings({
   turnFooter,
   sidebarDashboard,
   quotaFetch,
-  panelUrl = '',
   version = '',
   allowNested = false,
   document: doc = document,
@@ -343,9 +342,21 @@ module.exports = function createHostSettings({
   }
 
   function resolvePanelBaseUrl() {
-    if (typeof panelUrl === 'string' && panelUrl) return panelUrl;
-    const auxFrame = doc?.querySelector?.('iframe[src^="plugin://antigravity-pulse--panel-"]');
-    return auxFrame?.getAttribute?.('src') || '';
+    // Only reuse a capability the host has already granted to this document.
+    // Renderers without the native plugin frame keep their settings-only view.
+    if (!win || win !== win.top) return '';
+    for (const frame of doc?.querySelectorAll?.('iframe[src]') || []) {
+      if (frame.hasAttribute('data-ag-pulse-dashboard-frame')) continue;
+      try {
+        const url = new URL(frame.getAttribute('src'));
+        const match = /^antigravity-pulse--panel-([1-9]\d{0,4})$/.exec(url.hostname);
+        if (url.protocol !== 'plugin:' || !match || Number(match[1]) > 65535 ||
+            url.username || url.password || url.port || url.pathname !== '/' ||
+            url.searchParams.getAll('token').length !== 1 || !url.searchParams.get('token')) continue;
+        return url.href;
+      } catch {}
+    }
+    return '';
   }
 
   function resolvePanelIframeUrl() {
@@ -353,16 +364,10 @@ module.exports = function createHostSettings({
     if (!base) return '';
     const match = String(win?.location?.pathname || '').match(/\/c\/([0-9a-f-]{8,})/i);
     const cid = match ? match[1] : '';
-    try {
-      const parsed = new URL(base, win?.location?.origin || 'https://127.0.0.1');
-      if (cid) parsed.searchParams.set('conversationId', cid);
-      else parsed.searchParams.delete('conversationId');
-      return parsed.toString();
-    } catch {
-      if (!cid) return base;
-      const sep = base.includes('?') ? '&' : '?';
-      return `${base}${sep}conversationId=${encodeURIComponent(cid)}`;
-    }
+    const parsed = new URL(base);
+    if (cid) parsed.searchParams.set('conversationId', cid);
+    else parsed.searchParams.delete('conversationId');
+    return parsed.toString();
   }
 
   function canShowDashboard() {
@@ -501,14 +506,6 @@ module.exports = function createHostSettings({
     if (dashWrapEl) {
       const showDash = showTabs && effectiveTab === 'dashboard';
       dashWrapEl.hidden = !showDash;
-      if (showDash && dashFrameEl) {
-        const nextSrc = resolvePanelIframeUrl();
-        if (nextSrc && nextSrc !== dashFrameSrc) {
-          dashFrameSrc = nextSrc;
-          dashFrameEl.setAttribute('src', nextSrc);
-          dashFrameEl.src = nextSrc;
-        }
-      }
     }
     if (settingsScrollEl) {
       settingsScrollEl.hidden = showTabs && effectiveTab === 'dashboard';
@@ -518,8 +515,15 @@ module.exports = function createHostSettings({
 
   function renderPanel(force = false) {
     if (disposed || !panelRootEl) return;
-    const showTabs = canShowDashboard();
+    const panelUrl = sidebarDashboard?.enabled !== false ? resolvePanelIframeUrl() : '';
+    const showTabs = Boolean(panelUrl);
     const effectiveTab = showTabs ? (activeTab === 'settings' ? 'settings' : 'dashboard') : 'settings';
+    const nextSrc = effectiveTab === 'dashboard' ? panelUrl : '';
+    if (dashFrameEl && nextSrc !== dashFrameSrc) {
+      dashFrameSrc = nextSrc;
+      if (nextSrc) dashFrameEl.setAttribute('src', nextSrc);
+      else dashFrameEl.removeAttribute('src');
+    }
     const order = barPrefs?.order || ['speed', 'cache', 'quota', 'context'];
     const hiddenArr = barPrefs?.hidden || [];
     const hiddenSet = new Set(hiddenArr);
@@ -1033,6 +1037,8 @@ module.exports = function createHostSettings({
 
   function deactivate() {
     active = false;
+    if (dashFrameSrc) dashFrameEl?.removeAttribute('src');
+    dashFrameSrc = '';
     if (mountedSidebar) {
       if (mountedSidebar.dataset) delete mountedSidebar.dataset.agPulseNavActive;
       mountedSidebar.removeAttribute('data-ag-pulse-nav-active');
@@ -1125,6 +1131,8 @@ module.exports = function createHostSettings({
       ensurePanelHost();
       pane.setAttribute('data-ag-pulse-settings-active', 'true');
       renderPanel(true);
+    } else {
+      renderPanel();
     }
   }
 
@@ -1230,7 +1238,7 @@ module.exports = function createHostSettings({
   const rootTarget = doc?.documentElement || doc?.body;
   if (typeof MO === 'function' && rootTarget) {
     observer = new MO(() => scheduleScan());
-    observer.observe(rootTarget, { childList: true, subtree: true });
+    observer.observe(rootTarget, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
   }
   scan();
 

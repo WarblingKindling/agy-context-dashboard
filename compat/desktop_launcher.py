@@ -226,7 +226,12 @@ def _darwin_script(bundle: Path) -> str:
 
 
 def _linux_desktop_entry(executable: Path) -> str:
-    escaped_exe = str(executable).replace('\\', '\\\\').replace('"', '\\"')
+    name = str(executable)
+    if any(ch in name for ch in '\r\n\x00'):
+        raise ValueError('Desktop entry paths must fit on a single line.')
+    # Exec quoting is decoded after desktop-entry string escaping.
+    quoted = ''.join('\\' + ch if ch in '\\"`$' else ch for ch in name)
+    escaped_exe = quoted.replace('\\', '\\\\').replace('%', '%%')
     debug_flags = ' '.join(DEBUG_ARGS)
     return (
         '[Desktop Entry]\n'
@@ -250,6 +255,8 @@ def _win32_cmd_script(executable: Path) -> str:
     ps_args = ','.join(f"'{arg}'" for arg in DEBUG_ARGS)
     lines = [
         '@echo off',
+        'chcp 65001 >nul',
+        'setlocal DisableDelayedExpansion',
         WIN32_MARKER,
         'set "ELECTRON_RUN_AS_NODE="',
         (

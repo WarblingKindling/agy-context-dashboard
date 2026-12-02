@@ -194,6 +194,21 @@ class DesktopLauncherTests(unittest.TestCase):
         self.assertEqual(run3.returncode, 0, run3.stderr)
         self.assertFalse(open_log.exists())
 
+    def test_linux_entry_escapes_percent_in_path_and_keeps_url_field(self):
+        text = launcher._linux_desktop_entry('/opt/中文 50%/Antigravity')
+        self.assertIn('Exec="/opt/中文 50%%/Antigravity" ' + ' '.join(launcher.DEBUG_ARGS) + ' %U\n', text)
+
+    def test_linux_entry_quotes_shell_characters_and_refuses_newlines(self):
+        text = launcher._linux_desktop_entry('/opt/$foo`"\\app')
+        self.assertIn(r'Exec="/opt/\\$foo\\`\\"\\\\app"', text)
+        with self.assertRaises(ValueError):
+            launcher._linux_desktop_entry('/opt/app\nName=other')
+
+    def test_windows_cmd_selects_utf8_before_launching_unicode_path(self):
+        text = launcher._win32_cmd_script(Path(r'C:\中文 工具\50%\Antigravity.exe'))
+        self.assertEqual(text.splitlines()[:2], ['@echo off', 'chcp 65001 >nul'])
+        self.assertIn(r"Start-Process -FilePath 'C:\中文 工具\50%%\Antigravity.exe'", text.replace('/', '\\'))
+
     def test_linux_and_win32_install_inspect_uninstall(self):
         l_asar, l_exe = self._make_linux_app()
         l_res = launcher.install_launcher(self.home, self.local, l_asar, platform='linux')

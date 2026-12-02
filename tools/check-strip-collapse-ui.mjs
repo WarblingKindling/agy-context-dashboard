@@ -750,8 +750,11 @@ try {
 } finally {
   if (browser) {
     try { browser.cdp.close(); } catch {}
-    try { browser.child.kill('SIGKILL'); } catch {}
+    if (browser.child.exitCode === null && browser.child.signalCode === null) {
+      const exited = new Promise(resolve => browser.child.once('exit', resolve));
+      if (browser.child.kill('SIGKILL')) await exited;
+    }
   }
   server.close();
-  await rm(userDir, { recursive: true, force: true });
+  await rm(userDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }
