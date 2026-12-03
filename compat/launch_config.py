@@ -347,7 +347,7 @@ def _linux_desktop_paths(home, local, env, system_dirs=None):
     is_real_home = home.resolve() == Path.home().resolve()
     data_home = (
         Path(env['XDG_DATA_HOME'])
-        if (is_real_home and env.get('XDG_DATA_HOME'))
+        if (is_real_home and env.get('XDG_DATA_HOME', '').startswith('/'))
         else (Path(local) if local is not None else home / '.local' / 'share')
     )
     user_file = data_home / 'applications' / 'antigravity.desktop'

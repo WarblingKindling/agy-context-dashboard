@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { chmod, copyFile, lstat, mkdir, open, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve, win32 } from 'node:path';
+import { linuxUserDirectories } from './platform.mjs';
 
 export const DEBUG_PORT_FLAG = '--remote-debugging-port=0';
 export const DEBUG_ADDRESS_FLAG = '--remote-debugging-address=127.0.0.1';
@@ -320,7 +321,7 @@ async function iterLnkFiles(roots) {
 
 function linuxDesktopPaths({ home = homedir(), env = process.env, systemDirs } = {}) {
   const isRealHome = resolve(home) === resolve(homedir());
-  const dataHome = isRealHome && env.XDG_DATA_HOME ? env.XDG_DATA_HOME : join(home, '.local', 'share');
+  const dataHome = linuxUserDirectories(home, isRealHome ? env : {}).local;
   const sysRoots = systemDirs || ['/usr/share/applications', '/usr/local/share/applications'];
   return {
     userFile: join(dataHome, 'applications', 'antigravity.desktop'),

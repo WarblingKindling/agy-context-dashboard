@@ -1,0 +1,6 @@
+{
+  "versions": { "dashboard": "1.0.13", "node": "26.13.1", "python": "3.14.10" },
+  "service": { "definition": "present", "ownerMarker": "present", "observableNodeProcesses": 1 },
+  "ports": { "panelEnv": 32123, "bridgeEnv": null, "previewEnv": null, "debugMarker": "present" },
+  "recent": { "heartbeat": "present", "ageSeconds": 9 }
+}

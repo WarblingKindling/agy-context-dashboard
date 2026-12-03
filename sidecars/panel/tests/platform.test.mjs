@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { platformPaths,agentExecutables,isRemoteHeadlessHost } from '../../../compat/platform.mjs';
@@ -25,6 +25,46 @@ test('blank saved profile and resource paths use defaults; padded paths are trim
   writeFileSync(defaults.settings, JSON.stringify({profile: '  ' + custom + '  ', appResources: '  ' + custom + '  '}));
   assert.equal(platformPaths(options).profile, custom);
   assert.equal(agentExecutables(options)[0], join(custom, 'bin', 'language_server.exe'));
+});
+
+test('Linux XDG roots reject cwd-relative values independently and preserve absolute paths with spaces', t => {
+  const home = mkdtempSync(join(tmpdir(), 'ag-xdg-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  for (const value of [undefined, '', '  ', '.', '../elsewhere', '~/xdg', 'C:\\fixture']) {
+    const paths = platformPaths({ platform: 'linux', home, env: { XDG_CONFIG_HOME: value, XDG_DATA_HOME: value } });
+    assert.equal(paths.profile, join(home, '.config', 'Antigravity'));
+    assert.equal(paths.settings, join(home, '.local', 'share', 'AntigravityPulse', 'settings.json'));
+  }
+  const env = { XDG_CONFIG_HOME: '/fixture/中文 profile', XDG_DATA_HOME: 'relative' };
+  const custom = platformPaths({ platform: 'linux', home, env });
+  assert.equal(custom.profile, join('/fixture/中文 profile', 'Antigravity'));
+  assert.equal(custom.settings, join(home, '.local', 'share', 'AntigravityPulse', 'settings.json'));
+  const data = join(home, 'sidecar data');
+  assert.equal(platformPaths({ platform: 'linux', home, env: { ...env, ANTIGRAVITY_EXECUTABLE_DATA_DIR: data } }).data, data);
+});
+
+test('Linux process discovery tolerates disappearing entries, foreign users, closed FDs and absent IPv6', {
+  skip: process.platform !== 'linux',
+}, async t => {
+  const proc = mkdtempSync(join(tmpdir(), 'ag-proc-'));
+  t.after(() => rmSync(proc, { recursive: true, force: true }));
+  for (const pid of ['100', '101', '102', '103', '104', 'self']) mkdirSync(join(proc, pid));
+  const command = '/opt/fixture/language_server_linux_x64\0--standalone\0';
+  for (const [pid, status] of [['101', 'Uid:\t501'], ['102', 'Uid:\t502'], ['103', 'Name: unknown'], ['104', 'Uid:\t501']]) {
+    writeFileSync(join(proc, pid, 'status'), status);
+    writeFileSync(join(proc, pid, 'cmdline'), command);
+  }
+  mkdirSync(join(proc, '101', 'fd'));
+  mkdirSync(join(proc, '101', 'net'));
+  symlinkSync('socket:[789]', join(proc, '101', 'fd', '3'));
+  writeFileSync(join(proc, '101', 'fd', '4'), 'closed');
+  writeFileSync(join(proc, '101', 'net', 'tcp'), [
+    '0: 0100007F:2382 00000000:0000 0A 0 0 0 501 0 789',
+    '1: 0100007F:2383 00000000:0000 0A 0 0 0 501 0 790',
+    'malformed',
+  ].join('\n'));
+  const rows = await discoverProcesses({ platform: 'linux', proc, uid: 501 });
+  assert.deepEqual(rows.map(({ ProcessId, Ports }) => [ProcessId, Ports]), [[101, [9090]]]);
 });
 
 test('host profile/settings paths follow native Windows, XDG and macOS conventions',()=>{

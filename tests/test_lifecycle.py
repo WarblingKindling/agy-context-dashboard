@@ -120,6 +120,8 @@ class LifecycleTests(unittest.TestCase):
             names = bundle.namelist()
             self.assertIn('antigrative-dashboard/manage.py', names)
             self.assertIn('antigrative-dashboard/LICENSE', names)
+            self.assertIn('antigrative-dashboard/scripts/export-cachyos-diag.mjs', names)
+            self.assertIn('antigrative-dashboard/scripts/fixtures/cachyos-diag.json', names)
             self.assertFalse(any(name.endswith(('.log', '.asar', '.pyc')) for name in names))
             self.assertFalse(any('/.git/' in name or '/__pycache__/' in name for name in names))
         self.assertTrue(output.with_suffix('.zip.sha256').exists())

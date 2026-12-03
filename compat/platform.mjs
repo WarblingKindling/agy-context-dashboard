@@ -46,6 +46,18 @@ export function isRemoteHeadlessHost({ env = process.env, platform = process.pla
   return !hasDisplay;
 }
 
+// Relative XDG overrides would make user settings depend on the caller's cwd.
+export function linuxUserDirectories(home, env) {
+  return {
+    config: env.XDG_CONFIG_HOME?.startsWith('/') ? env.XDG_CONFIG_HOME : join(home, '.config'),
+    local: env.XDG_DATA_HOME?.startsWith('/') ? env.XDG_DATA_HOME : join(home, '.local', 'share'),
+  };
+}
+
+export function sidecarDataDirectory(home, env) {
+  return env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || join(home, '.gemini', 'antigravity', 'sidecar_data', 'antigravity-pulse', 'panel', 'data');
+}
+
 export function platformPaths({ platform = process.platform, home = homedir(), env = process.env } = {}) {
   let config, local;
   if (platform === 'win32') {
@@ -54,8 +66,7 @@ export function platformPaths({ platform = process.platform, home = homedir(), e
   } else if (platform === 'darwin') {
     config = local = join(home, 'Library', 'Application Support');
   } else if (platform === 'linux') {
-    config = env.XDG_CONFIG_HOME || join(home, '.config');
-    local = env.XDG_DATA_HOME || join(home, '.local', 'share');
+    ({ config, local } = linuxUserDirectories(home, env));
   } else throw new Error('Supported platforms: Windows, Linux, macOS');
   const settings = join(local, 'AntigravityPulse', 'settings.json');
   let saved = {};
@@ -69,7 +80,7 @@ export function platformPaths({ platform = process.platform, home = homedir(), e
     profile, log, logCandidates:env.AG_PULSE_LOG?[log]:[...new Set([log,profileLog,...(platform==='win32'?[join(home,'.gemini','antigravity','logs','language_server.log')]:[]),...hubLogs])],
     settings,
     pluginConfig: join(home, '.gemini', 'config', 'config.json'),
-    data: env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || join(home, '.gemini', 'antigravity', 'sidecar_data', 'antigravity-pulse', 'panel', 'data'),
+    data: sidecarDataDirectory(home, env),
   };
 }
 

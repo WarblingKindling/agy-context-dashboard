@@ -128,3 +128,23 @@ python manage.py uninstall-cli
 如果后来已换用其他状态栏，会保留新的选择。独立安装、更新或卸载不依赖桌面应用，不启停桌面插件。自动测试覆盖异常输入、中文/窄窗口、语言跨进程、带空格路径执行、失败升级恢复和卸载还原。
 
 缓存口径已实测 **Windows CLI 1.3.2、Linux CLI 1.3.3 的 Claude Sonnet 4.6 (Thinking) 与 GPT-OSS 120B (Medium)**，均出现读取量大于输入字段的有效请求，排除了“输入已包含全部读取”的解释；写入都为零。Linux Claude 第三轮为输入 182、读取 18,287，显示 99%；GPT 第三轮输入 93、读取 13,632，显示 99.3%。这些是人工测试对话，不保证实际用户命中率。另外诊断到 Linux CLI 1.3.3 的 Gemini 3.8 Flash (High) 当前输入 2,103、读取 130,523、写入为零；读取超过输入字段，确认两者分开计数，实际快照回放显示 98.4%。针对 **CLI 1.5.x（1.5.5 至 1.5.9）**，对本机 `agy` 二进制内 `BuildStatusLineData` / `ModelUsageStats` 与 `acp.usageFromModelUsageStats` 的检查确认：`input_tokens` 与 `cache_read_input_tokens` 仍为独立相加计数器，且状态栏不写入非零 `cache_creation_input_tokens`。因此 CLI **1.5.x** 在缓存写入为零时为已验证第一方模型族（`Gemini 3.8 Flash`、`Gemini 4 Hydrogen/Argon/Carbon`、`Orchestrator (Argon)`、`Claude Opus/Sonnet/Haiku 4.5–5.5`、`GPT-OSS 120B` 及对应的 `MODEL_PLACEHOLDER_*` / `MODEL_CLAUDE_*` 枚举）启用分开计数缓存率；`word/*`、`perplexity/*`、`gpt-6*`、BYOK 枚举、未映射占位符及任何非零缓存写入保持安全退回 `--`。人工短对话的 Gemini 零读取不作为非零口径的验证依据。其他组合未核实前显示 `--`；macOS 登录后的真实缓存交互仍未验证。
+
+### CachyOS 离线诊断导出
+
+在仓库或解压后的发行包根目录运行。以下两条命令分别导出合成样例和本机状态。
+
+```sh
+node scripts/export-cachyos-diag.mjs --fixture scripts/fixtures/cachyos-diag.json --json fixture.json --html fixture.html
+node scripts/export-cachyos-diag.mjs --local --json local.json --html local.html
+```
+
+可单独指定一种格式。省略输出选项时，CLI 将脱敏 JSON 写到标准输出。文件输出限于项目内已有目录中的新文件。HTML 直接用浏览器打开即可，深色主题开关在断网、禁用 JavaScript 时也可使用。
+
+| 本机字段 | 含义 |
+| --- | --- |
+| `versions` | 当前项目清单版本、运行导出器的 Node.js 版本，以及系统 Python 3 的版本。 |
+| `service` | 宿主管理的面板定义、所有权标记是否存在，以及当前用户可见的候选进程数。候选进程的工作目录须是已安装的面板目录，且运行与导出器相同的 Node 可执行文件。所有权文件可能在服务退出后保留。 |
+| `ports` | 当前调用环境的面板、桥接、预览端口，以及显式或 XDG 默认配置目录中的调试端口标记。`null` 表示未设置环境变量，`invalid` 表示值不合法。端口配置与实际监听状态需要分别判断。 |
+| `recent` | 集成心跳文件的存在状态、距上次更新的秒数和新鲜度。0 至 60 秒为 `recent`，超过 60 秒为 `stale`。缺失、不可判定或时间在未来时为 `unknown`。 |
+
+本机模式只检查固定标记的文件元数据和 Linux 进程元数据。端口来自调用环境，保存在用户设置中的覆盖值不参与采集。夹具模式完全由显式提供的合成 JSON 驱动。可复制随附夹具并修改数值进行复验，多余字段会被丢弃，已知字段类型或取值无效会以非零状态退出。

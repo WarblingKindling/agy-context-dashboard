@@ -18,8 +18,10 @@ def platform_paths(platform=None, home=None, env=None):
         candidates = [Path('/Applications/Antigravity.app/Contents/Resources/app.asar'),
                       home / 'Applications/Antigravity.app/Contents/Resources/app.asar']
     elif platform.startswith('linux'):
-        config = Path(env.get('XDG_CONFIG_HOME', home / '.config'))
-        local = Path(env.get('XDG_DATA_HOME', home / '.local' / 'share'))
+        config_root = env.get('XDG_CONFIG_HOME', '')
+        data_root = env.get('XDG_DATA_HOME', '')
+        config = Path(config_root) if config_root.startswith('/') else home / '.config'
+        local = Path(data_root) if data_root.startswith('/') else home / '.local' / 'share'
         candidates = [Path(root) / 'resources' / 'app.asar' for root in
                       ('/opt/Antigravity', '/opt/antigravity', '/usr/share/antigravity')]
         executable = shutil.which('antigravity', path=env.get('PATH', ''))
